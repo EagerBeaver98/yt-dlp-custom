@@ -1,0 +1,5 @@
+yt-dlp -x --audio-format m4a --audio-quality 0 -P E:\Downloads\Music\ --cookies-from-browser firefox -o "%(playlist)s\%(playlist_index)s - %(title)s.%(ext)s" --embed-thumbnail --parse-metadata "%(artist)s:%(meta_album_artist)s" --embed-metadata -a downloads.txt
+
+
+
+yt-dlp -t mp4 --embed-thumbnail --embed-metadata --download-archive youtube-archive.txt -o "E:\Downloads\Youtube\Soviet Womble\%(playlist_autonumber)s - %(title)s.%(ext)s" --video-multistream --cookies-from-browser firefox --playlist-reverse https://www.youtube.com/@SovietWomble
