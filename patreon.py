@@ -15,7 +15,7 @@ with open('patreon-collection.txt', 'r', encoding='utf-8') as f:
             COLLECTION_URLS.append(s)
 
 ydl_opts = {
-    'outtmpl': "E:/Downloads/Patreon/Videos/%(title)s.%(ext)s",
+    'outtmpl': "media/garbage/Downloads/Patreon/Videos/%(title)s.%(ext)s",
     'format': 'bestvideo+bestaudio/best',
     'cookiesfrombrowser': ['firefox'],
     'remote_components': ['ejs:github'],
@@ -91,7 +91,7 @@ for collection_url in COLLECTION_URLS:
     if posts:
         print(f"[Patreon] Found {len(posts)} posts in collection")
         for i, post_url in enumerate(posts, 1):
-            ydl_opts_with_collection['outtmpl'] = f"E:/Downloads/Patreon/Videos/{collection_id}/{i} - %(title)s.%(ext)s"
+            ydl_opts_with_collection['outtmpl'] = f"/media/garbage/Downloads/Patreon/Videos/{collection_id}/{i} - %(title)s.%(ext)s"
             print(f"[Patreon] Downloading post {i}/{len(posts)}: {post_url}")
             try:
                 with YoutubeDL(ydl_opts_with_collection) as ydl:
