@@ -1,5 +1,9 @@
+import re
+from urllib.parse import urljoin
+
+from playwright.sync_api import sync_playwright
 from yt_dlp import YoutubeDL
-from bs4 import BeautifulSoup
+from yt_dlp.cookies import extract_cookies_from_browser
 
 # Get Patreon post URLs from collection page
 COLLECTION_URLS = []
@@ -18,73 +22,64 @@ ydl_opts = {
     'download_archive': "patreon-archive.txt",
 }
 
+def firefox_patreon_cookies():
+    """Read the Patreon cookies from your Firefox profile, in Playwright format."""
+    cookies = []
+    for c in extract_cookies_from_browser('firefox'):
+        if c.domain.endswith('patreon.com'):
+            cookies.append({
+                'name': c.name,
+                'value': c.value or '',
+                'domain': c.domain,
+                'path': c.path,
+                'secure': bool(c.secure),
+            })
+    return cookies
+
+
 def extract_posts_from_collection(collection_url):
-    """
-    Extract post URLs from a Patreon collection by using Firefox browser automation.
-    Falls back to manual URL construction if needed.
-    """
+    """Return the post URLs on a Patreon collection page."""
     try:
-        from playwright.sync_api import sync_playwright
-        import time
-        
-        posts = []
         with sync_playwright() as p:
             browser = p.firefox.launch()
-            page = browser.new_page()
-            
+            context = browser.new_context(locale='en-US')
+            context.add_cookies(firefox_patreon_cookies())  # use your login
+            page = context.new_page()
+
             print(f"[Playwright] Loading collection page: {collection_url}")
-            page.goto(collection_url, wait_until="networkidle")
-            time.sleep(5)  # Wait for JavaScript to render
-            
-            # Click the "Load More" button until all posts are loaded
-            load_more_button_selector = "button.cm-dMgEsi.cm-bhJuFu.cm-bcdZOb.cm-bephWK.cm-lCfmZu.cm-DFAJDB.cm-zbhPFN.cm-dupTbP.cm-UsNHpA.cm-TOsLDU"
-            while True:
-                button = page.query_selector(load_more_button_selector)
-                if not button:
-                    print("[Playwright] No more load buttons found. All posts loaded.")
-                    break
-                
+            page.goto(collection_url, wait_until="domcontentloaded", timeout=60000)
+            links = page.locator("a[href*='/posts/']")
+            links.first.wait_for(timeout=30000)
+
+            load_more = page.get_by_role("button", name=re.compile("load more|see more", re.I))
+            while load_more.count() and load_more.last.is_visible():
+                before = links.count()
                 print("[Playwright] Clicking load more button...")
-                try:
-                    button.click()
-                    page.wait_for_load_state("networkidle", timeout=10000)
-                    time.sleep(5)  # Brief pause between clicks
-                except Exception as e:
-                    print(f"[Playwright] Button click failed or timed out: {str(e)}")
+                load_more.last.click()
+                page.wait_for_timeout(5000)
+                if links.count() <= before:  # nothing new: prevent an endless loop
                     break
-            
-            # Get all links that point to posts
-            links = page.query_selector_all("a[href*='/posts/']")
-            
-            for link in links:
+
+            posts = []
+            for link in links.all():
                 href = link.get_attribute('href')
-                if href and '/posts/' in href:
-                    # Extract the full URL
-                    if href.startswith('http'):
-                        post_url = href.split('?')[0]  # Remove query params
-                    else:
-                        post_url = f"https://www.patreon.com{href.split('?')[0]}"
-                    
-                    if post_url not in posts:
-                        posts.append(post_url)
-            
+                if href:
+                    url = urljoin("https://www.patreon.com", href).split('?')[0].split('#')[0]
+                    if url not in posts:
+                        posts.append(url)
+
             browser.close()
-        
         return posts
-        
-    except ImportError:
-        print("[WARNING] Playwright not installed. Install with: pip install playwright")
-        print("[WARNING] Then run: playwright install firefox")
-        return []
+
     except Exception as e:
-        print(f"[ERROR] Playwright extraction failed: {str(e)}")
+        print(f"[ERROR] Playwright extraction failed: {e}")
         return []
 
 for collection_url in COLLECTION_URLS:
     print(f"[Patreon] Extracting posts from collection: {collection_url}")
     
     # Extract collection ID from URL
-    collection_id = collection_url.split('/collection/')[-1]
+    collection_id = collection_url.split('/collection/')[-1].split('?')[0].strip('/')
     
     # Create a modified ydl_opts with collection-specific folder
     ydl_opts_with_collection = ydl_opts.copy()
@@ -106,11 +101,5 @@ for collection_url in COLLECTION_URLS:
                 print(f"[ERROR] Failed to download post {i}/{len(posts)} ({post_url}): {str(e)}")
                 continue
     else:
-        print(f"[ERROR] Could not extract posts. Trying direct download...")
-        try:
-            with YoutubeDL(ydl_opts_with_collection) as ydl:
-                ydl.download([collection_url])
-        except Exception as e:
-            print(f"[ERROR] Direct download also failed: {str(e)}")
-            print(f"[HINT] Install Playwright with: pip install playwright")
-            print(f"[HINT] Then run: playwright install firefox")
+        # yt-dlp cannot read collection pages, so there is no direct fallback.
+        print(f"[ERROR] No posts found for {collection_url}. Check your Patreon login in Firefox.")
